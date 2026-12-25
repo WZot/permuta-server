@@ -92,9 +92,40 @@
     $('glang').textContent = lang === 'es' ? 'EN' : 'ES'; $('glang').setAttribute('aria-label', lang === 'es' ? 'English' : 'Español');
     $('help').setAttribute('aria-label', L.how);
     $('mute').textContent = mute ? L.soundOff : L.soundOn; $('mute').setAttribute('aria-pressed', String(mute));
-    drawPieces();
+    drawPieces(); myGames();
   }
-  function setLang(l) { lang = l; L = window.STR[l]; store('lang', l); words(); if (!$('lobby').hidden) lobby(); if (!$('rules').hidden) rules(); if (T) { cellsMade = false; draw(T.view); relog(); ask(); if (!$('end').hidden) finish(); } }
+  function setLang(l) { lang = l; L = window.STR[l]; store('lang', l); words(); if (window.Bell && Net.st) Bell.seated(lang); if (!$('lobby').hidden) lobby(); if (!$('rules').hidden) rules(); if (T) { cellsMade = false; draw(T.view); relog(); ask(); if (!$('end').hidden) finish(); } }
+  // Server version only: games this device has a seat in, and notifications.
+  function myGames() {
+    if (!Net.server || !$('mine')) return;
+    const codes = Net.seats().slice(0, 4);
+    $('mine').hidden = !codes.length;
+    $('mine').replaceChildren(h('span', null, L.games), ...codes.map((c) => h('button', { type: 'button', on: async () => {
+      trouble();
+      const r = await Net.join(c, { name: $('name').value.trim() || '-', piece });
+      if (L.why[r]) { if (r === 'none') Net.forget(c); myGames(); trouble(why(r)); } else { hash(); lobby(); }
+    } }, c)));
+  }
+  function bellButton(cls, after) {
+    const s = Net.server && window.Bell ? Bell.state() : 'none';
+    if (s === 'none' || !Net.st || !Net.st.me) return null;
+    const b = h('button', { type: 'button', cls, on: async () => {
+      if (s === 'home') return homeScreen();
+      if (s === 'blocked') { b.replaceWith(h('p', null, L.bellBlocked)); return; }
+      b.disabled = true;
+      if (s === 'on') { await Bell.off(); after(); return; }
+      const r = await Bell.on(lang);
+      if (r === 'on' || r === 'off') after(); else b.replaceWith(h('p', { role: 'status' }, r === 'blocked' ? L.bellBlocked : L.bellFailed));
+    } }, s === 'on' ? L.bellOff : L.bellAsk);
+    return b;
+  }
+  async function homeScreen() {
+    const pin = await Net.hand(), close = () => { $('talkbox').hidden = true; };
+    if (!pin || !Net.st) return;
+    $('talkbox').replaceChildren(h('div', { cls: 'sheet' }, h('div', { cls: 'body' }, h('h2', null, L.homeT), h('p', null, L.homeP),
+      h('ol', null, L.homeS.map((t, i) => h('li', null, t, i === 2 && h('br'), i === 2 && h('span', { cls: 'pin' }, Net.st.code + '-' + pin)))), h('p', null, L.homeEnd), btn(L.close, close))));
+    $('talkbox').hidden = false; $('talkbox').onclick = null;
+  }
   $('es').onclick = () => setLang('es'); $('en').onclick = () => setLang('en'); $('glang').onclick = () => setLang(lang === 'es' ? 'en' : 'es');
   $('mute').onclick = () => { mute = !mute; store('mute', mute); words(); };
   const trouble = (t) => { $('trouble').hidden = !t; $('trouble').textContent = t || ''; if (t) $('trouble').scrollIntoView({ block: 'nearest' }); };
@@ -104,7 +135,7 @@
 
   $('make').onclick = () => { const p = profile(); if (!p) return; trouble(); busy($('make'), async () => { const r = await Net.create(p); if (r && !L.why[r]) { hash(); lobby(); } else trouble(why(r)); }); };
   $('join').onclick = () => {
-    const p = profile(); if (!p) return;
+    const pin = Net.pin && Net.pin($('code').value), p = pin ? { name: '', piece, pin } : profile(); if (!p) return;
     const code = Net.tidy($('code').value); if (!code) { trouble(L.badcode); return; }
     trouble();
     busy($('join'), async () => {
@@ -139,7 +170,7 @@
     if (st.G.order.length < 4) rows.push(h('div', { cls: 'seat free' }, h('span', null, L.free), mine && h('button', { type: 'button', on: () => Net.addBot(botName(st.G.order.map((s) => s.n))) }, L.addbot)));
     $('who').replaceChildren(...rows);
     const copy = h('button', { type: 'button', cls: 'btn alt', on: async () => { try { await navigator.clipboard.writeText(Net.server ? Net.link() : st.code); copy.textContent = L.copied; } catch (e) { const r = document.createRange(); r.selectNodeContents($('ticket')); getSelection().removeAllRanges(); getSelection().addRange(r); } } }, Net.server ? L.copyLink : L.copy);
-    $('lobbybtns').replaceChildren(copy, ...(mine ? [h('button', { type: 'button', cls: 'btn', disabled: st.G.order.length < 2, css: st.G.order.length < 2 ? 'opacity:.6' : '', on: () => Net.start() }, st.G.order.length < 2 ? L.need2 : L.start)] : []));
+    $('lobbybtns').replaceChildren(copy, ...(mine ? [h('button', { type: 'button', cls: 'btn', disabled: st.G.order.length < 2, css: st.G.order.length < 2 ? 'opacity:.6' : '', on: () => Net.start() }, st.G.order.length < 2 ? L.need2 : L.start)] : []), ...[bellButton('link', lobby)].filter(Boolean));
   }
   const BOTS = ['Ernesto', 'Mirta', 'Chucho', 'Yanelis', 'Ofelia'];
   const botName = (used) => BOTS.find((b) => !used.includes(b)) || 'Lázaro';
@@ -440,10 +471,10 @@ const dx = m > 2 ? (k % 2 ? 0.25 : -0.25) : m > 1 ? (k ? 0.27 : -0.27) : 0, dy =
   // the open ends of the table, big enough to read at a glance
   const ends = (S) => h('div', { cls: 'ends' }, [...new Set(S.ends)].map((n) => svg('-3 -3 106 112', `<rect y="7" width="100" height="100" rx="14" fill="#B8956A"/><rect width="100" height="100" rx="14" fill="${BONE}"/>${half(n, 0, 0, false)}`)));
   const thinking = (p) => h('div', { cls: 'think' }, chip(face(p)), h('i'), h('i'), h('i'));
-  let patience = 0;
+  let patience = 0, slow = 0;
   function ask() {
     if (!T || T.playing) return;
-    clearTimeout(patience);
+    clearTimeout(patience); clearTimeout(slow);
     const g = T.game, nd = g.need, me = T.mine;
     mark('go', []); mark('can', []);
     const mineNow = nd && me >= 0 && g.waiting(me), inDance = nd && (nd.k === 'look' || nd.k === 'pick') && nd.seats.includes(me);
@@ -454,7 +485,20 @@ const dx = m > 2 ? (k % 2 ? 0.25 : -0.25) : m > 1 ? (k ? 0.27 : -0.27) : 0, dy =
     if (!mineNow) {
       const w = nd.seats.filter((p) => g.waiting(p)), who = list(w.map(nm));
       put(fill(nd.k === 'play' ? L.waitTurn : L.waitFor, { p: who }), me < 0 ? L.watching : L.waitHelp, null, w.length ? thinking(w[0]) : null);
-      if (T.net && (Net.server ? me >= 0 : Net.isHost())) patience = setTimeout(() => { if (T && T.game.need === nd) $('ask').append(h('div', { cls: 'opts' }, w.map((p) => btn(fill(L.takeover, { p: nm(p) }), () => Net.auto(p, g.read[p]), 'alt')))); }, Net.server ? 47000 : 40000);
+      if (T.net && Net.server && me >= 0) {
+        const still = () => T && T.game.need === nd && !T.playing, end = Date.now() + nd.left;
+        clearTimeout(slow);
+        slow = setTimeout(() => {
+          if (!still() || nd.left <= 0) return;
+          const off = w.filter((p) => seatNow(p).live === false);
+          const t = new Date(end).toLocaleTimeString(lang === 'es' ? 'es' : 'en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+          const say = off.length ? [...off.filter((p) => seatNow(p).bell).map((p) => fill(L.bellHas, { p: nm(p) })), fill(L.later, { p: list(off.map(nm)), t })] : [];
+          if (say.length) $('ask').append(h('p', null, say.join(' ')));
+          const b = Bell.state() === 'on' ? null : bellButton('btn line', ask);
+          if (b) $('ask').append(h('div', { cls: 'opts' }, b));
+        }, 8000);
+        patience = setTimeout(() => { if (still()) $('ask').append(h('div', { cls: 'opts' }, w.map((p) => btn(fill(L.takeover, { p: nm(p) }), () => Net.auto(p), 'alt')))); }, nd.left + 500);
+      } else if (T.net && !Net.server && Net.isHost()) patience = setTimeout(() => { if (T && T.game.need === nd) $('ask').append(h('div', { cls: 'opts' }, w.map((p) => btn(fill(L.takeover, { p: nm(p) }), () => Net.auto(p, g.read[p]), 'alt')))); }, 40000);
       return;
     }
     const cell = T.view.pos[me];
@@ -573,7 +617,7 @@ const dx = m > 2 ? (k % 2 ? 0.25 : -0.25) : m > 1 ? (k ? 0.27 : -0.27) : 0, dy =
   };
   function rules() {
     const pics = { tile: () => svg('-4 -4 212 116', tile(3, 5, true)) };
-    $('rules').replaceChildren(h('div', { cls: 'sheet' }, h('div', { cls: 'body' }, h('h2', null, L.how), L.rules.map(([k, t, d]) => h('div', { cls: 'r' }, (pics[k] || (() => art(k)))(), h('div', null, h('h3', null, t), h('p', null, d)))), btn(L.close, () => { $('rules').hidden = true; }))));
+    $('rules').replaceChildren(h('div', { cls: 'sheet' }, h('div', { cls: 'body' }, h('h2', null, L.how), L.rules.map(([k, t, d]) => h('div', { cls: 'r' }, (pics[k] || (() => art(k)))(), h('div', null, h('h3', null, t), h('p', null, d)))), bellButton('link', rules), btn(L.close, () => { $('rules').hidden = true; }))));
     $('rules').hidden = false; $('rules').scrollTop = 0; $('rules').onclick = (e) => { if (e.target === $('rules')) $('rules').hidden = true; };
   }
   addEventListener('keydown', (e) => { if (e.key === 'Escape') { $('rules').hidden = true; $('talkbox').hidden = true; } });
@@ -583,6 +627,11 @@ const dx = m > 2 ? (k % 2 ? 0.25 : -0.25) : m > 1 ? (k ? 0.27 : -0.27) : 0, dy =
   { // an invite link: put joining first
     const c = Net.tidy(location.hash.slice(1));
     if (c) { $('code').value = c; $('door').classList.add('invited'); }
+  }
+  if (Net.server) {
+    Net.onSeat = () => { if (window.Bell) Bell.seated(lang); };
+    // A notification for another table opened in this window.
+    addEventListener('hashchange', () => { const c = Net.tidy(location.hash.slice(1)); if (c && (!Net.st || Net.st.code !== c) && Net.seats().includes(c)) location.reload(); });
   }
   $('name').addEventListener('keydown', (e) => { if (e.key === 'Enter' && $('code').value) $('join').click(); });
   (async () => {

@@ -3,6 +3,7 @@ const http = require('node:http'), fs = require('node:fs'), path = require('node
 const { WebSocketServer } = require('ws');
 const openStore = require('./store.js'), openFiles = require('./files-store.js');
 const { Table, PIECES } = require('./table.js');
+const { pusher, clean } = require('./push.js');
 
 const WORDS = 'MANGO RUMBA CONGA HABANA MALECON GUAYABA MOJITO BOLERO SALSA TAMBOR CLAVE PALMA CARIBE TABACO AZUCAR LUNA PLAYA COLADA DOMINO TIMBA DANZON BEMBA CANDELA SABOR MAMEY CAOBA CARNAVAL SOLAR BALCON PIROPO TROVA BONGO MARACA GUAGUA GUARAPO CEIBA REGLA VEDADO MIRAMAR CERRO SIRENA CORAL BRISA CAFE GUARACHA TUMBAO MELAO PREGON'.split(' ');
 const HOUR = 3600e3;
@@ -16,15 +17,16 @@ function createServer(opt = {}) {
     trustProxy: env.TRUST_PROXY === '1',
     keepDays: Number(env.KEEP_DAYS) || 30,
     maxGames: Number(env.MAX_GAMES) || 5000,
-    burst: 30, refill: 8, maxPerIp: 40, creates: 12, joins: 40, idleMs: 45000, dropMs: 45000, hostMs: 30000, log: true, ...opt,
+    burst: 30, refill: 8, maxPerIp: 40, creates: 12, joins: 40, idleMs: (Number(env.AWAY_MINUTES) || 60) * 60e3, dropMs: 45000, hostMs: 30000, log: true, ...opt,
   };
   const log = (event, more) => { if (cfg.log) console.log(JSON.stringify({ time: new Date().toISOString(), event, ...more })); };
   if (!cfg.dir && cfg.db !== ':memory:') fs.mkdirSync(path.dirname(cfg.db), { recursive: true });
   const store = cfg.dir ? openFiles(cfg.dir) : openStore(cfg.db);
+  const push = pusher({ file: cfg.dir ? path.join(cfg.dir, 'push-key.json') : cfg.db === ':memory:' ? null : path.join(path.dirname(cfg.db), 'push-key.json'), origin: cfg.origin, log, post: cfg.post });
   const tables = new Map();
 
   // ------------------------------------------------------------ pages
-  const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8' };
+  const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8', '.webmanifest': 'application/manifest+json' };
   const files = new Map(), root = path.join(__dirname, 'public');
   for (const f of fs.readdirSync(root, { recursive: true, withFileTypes: true })) {
     if (!f.isFile()) continue;
@@ -37,7 +39,7 @@ function createServer(opt = {}) {
   }
   files.set('/', files.get('/index.html'));
   const HEAD = {
-    'content-security-policy': "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+    'content-security-policy': "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
     'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'cross-origin-opener-policy': 'same-origin', 'permissions-policy': 'camera=(), microphone=(), geolocation=()',
   };
   const server = http.createServer((req, res) => {
@@ -73,14 +75,14 @@ function createServer(opt = {}) {
     if (tables.has(code)) return tables.get(code);
     const d = store.get(code);
     if (!d) return null;
-    const t = new Table(code, d, { ...cfg, save: store.put });
+    const t = new Table(code, d, { ...cfg, save: store.put, push });
     tables.set(code, t);
     return t;
   };
   const text = (v, n) => (typeof v === 'string' ? v.normalize('NFC').replace(/[\p{C}\p{Zl}\p{Zp}]/gu, '').replace(/\s+/g, ' ').trim().slice(0, n) : '');
   const tidy = (c) => { const m = String(c).toUpperCase().match(/^([A-Z]{3,10})-?(\d{3})$/); return m ? m[1] + '-' + m[2] : null; };
 
-  const wss = new WebSocketServer({ noServer: true, maxPayload: 1024, perMessageDeflate: { threshold: 1500, serverNoContextTakeover: true, clientNoContextTakeover: true } });
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 2048, perMessageDeflate: { threshold: 1500, serverNoContextTakeover: true, clientNoContextTakeover: true } });
   server.on('upgrade', (req, socket, head) => {
     const no = (s) => { socket.end(`HTTP/1.1 ${s}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`); };
     socket.on('error', () => {});
@@ -95,7 +97,7 @@ function createServer(opt = {}) {
     perIp.set(ip, (perIp.get(ip) || 0) + 1);
     let table = null, tokens = cfg.burst, last = Date.now();
     const conn = {
-      me: null, sent: 0,
+      me: null, sent: 0, looking: true,
       send(m) { if (ws.readyState !== 1) return; if (ws.bufferedAmount > 2e6) { ws.terminate(); return; } ws.send(JSON.stringify(m)); },
       gone() { table = null; conn.me = null; conn.send({ t: 'gone' }); },
     };
@@ -103,7 +105,7 @@ function createServer(opt = {}) {
     const enter = (t, me, key, have) => {
       if (table) table.drop(conn);
       table = t; conn.me = me;
-      conn.send({ t: 'in', code: t.code, me, key });
+      conn.send({ t: 'in', code: t.code, me, key, push: push.key });
       if (!t.join(conn, have)) { table = null; err('full'); }
     };
     const DO = {
@@ -114,7 +116,7 @@ function createServer(opt = {}) {
         if (store.count() >= cfg.maxGames) return err('busy');
         let code;
         do code = WORDS[crypto.randomInt(WORDS.length)] + '-' + crypto.randomInt(100, 1000); while (tables.has(code) || store.get(code));
-        const t = new Table(code, null, { ...cfg, save: store.put });
+        const t = new Table(code, null, { ...cfg, save: store.put, push });
         tables.set(code, t);
         const s = t.add(name, PIECES.includes(m.piece) ? m.piece : 'heel');
         enter(t, s.id, s.key);
@@ -125,6 +127,7 @@ function createServer(opt = {}) {
         if (!allow('join:' + ip, cfg.joins, 60e3)) return err('slow');
         const t = find(code);
         if (!t) return err('none');
+        if (m.pin !== undefined) { const s = t.takePin(m.pin); return s ? enter(t, s.id, s.key) : err('pin'); }
         const mine = t.byKey(m.key);
         if (mine && (t.d.on || !t.live(mine))) return enter(t, mine, m.key);
         if (t.d.on) return enter(t, null); // too late for a seat, but anyone may watch
@@ -150,6 +153,9 @@ function createServer(opt = {}) {
       auto(m) { if (table) table.takeOver(conn, m.seat); },
       back() { if (table && table.seat(conn.me) >= 0) table.back(table.seat(conn.me)); },
       say(m) { if (table && conn.me && Number.isInteger(m.k) && m.k >= 0 && m.k < 6) for (const c of table.conns) c.send({ t: 'say', id: conn.me, k: m.k }); },
+      look(m) { conn.looking = m.on !== false; if (conn.looking) conn.send({ t: 'seen' }); },
+      bell(m) { const sub = clean(m.sub); if (table && conn.me && sub) table.bell(conn.me, sub, m.off ? null : m.lang === 'es' ? 'es' : 'en'); },
+      hand() { const pin = table && conn.me ? table.hand(conn.me) : null; if (pin) conn.send({ t: 'hand', pin }); },
       leave() { if (!table) return; const t = table; table = null; if (t.leave(conn)) { t.close(); tables.delete(t.code); store.del(t.code); } conn.me = null; },
     };
     ws.alive = true;

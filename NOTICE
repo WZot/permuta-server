@@ -1,0 +1,20 @@
+Permuta
+Copyright (c) 2026 Espen Ottersen
+Original work: https://github.com/WZot/permuta-server
+
+This work is licensed under the Creative Commons
+Attribution-NonCommercial-ShareAlike 4.0 International License (CC BY-NC-SA 4.0).
+License: https://creativecommons.org/licenses/by-nc-sa/4.0/
+The full text is in the LICENSE file.
+
+You may share and adapt this work for noncommercial purposes only, as long as you:
+- credit Espen Ottersen, link to the original work and to the license, and say if you made changes
+- share any adaptation under the same license
+
+Suggested credit:
+"Permuta" by Espen Ottersen (https://github.com/WZot/permuta-server), licensed under CC BY-NC-SA 4.0 (https://creativecommons.org/licenses/by-nc-sa/4.0/).
+If you changed it, add: "Changed from the original."
+
+Not covered by this license:
+- The fonts Archivo and Oi, under the SIL Open Font License (public/fonts/OFL-Archivo.txt and OFL-Oi.txt)
+- npm packages installed with the server, each under its own license

@@ -4,3 +4,5 @@ test
 .env
 .git
 *.md
+push-key.json
+.DS_Store

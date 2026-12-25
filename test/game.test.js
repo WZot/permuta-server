@@ -121,7 +121,9 @@ for (const kind of ['sqlite', 'files']) test('a restart in the middle of a game 
   ({ app, port } = await up(where));
   const back = [];
   for (const x of was) { const p = new Player(port); await p.up; p.send({ t: 'resume', code: x.code, key: x.key }); await until(() => p.events.length); back.push(p); assert.deepEqual(p.S, x.S); }
-  await until(() => back.every((p, i) => JSON.stringify(p.need) === JSON.stringify(was[i].need)));
+  const still = (n) => JSON.stringify({ ...n, left: 0 });
+  await until(() => back.every((p, i) => still(p.need) === still(was[i].need)));
+  back.forEach((p, i) => assert.ok(p.need.left <= was[i].need.left && p.need.left > was[i].need.left - 20e3, 'the hour keeps running through a restart'));
   await playOn(back);
   await app.close(); fs.rmSync(dir, { recursive: true });
 });
@@ -181,7 +183,7 @@ test('play again: people who left are not dealt in', async () => {
 test('the door: other origins, junk, floods and odd names', async () => {
   const { app, port } = await up({ refill: 8 });
   await assert.rejects(new Player(port, 'https://evil.example').up);
-  for (const junk of ['{', '[]', 'null', '{"t":"constructor"}', '{"t":"__proto__"}', '{"t":"create","name":"' + 'x'.repeat(2000) + '"}']) { const p = new Player(port); await p.up; p.send(junk); await until(() => p.closed, 'the door to close on ' + junk.slice(0, 30)); }
+  for (const junk of ['{', '[]', 'null', '{"t":"constructor"}', '{"t":"__proto__"}', '{"t":"create","name":"' + 'x'.repeat(3000) + '"}']) { const p = new Player(port); await p.up; p.send(junk); await until(() => p.closed, 'the door to close on ' + junk.slice(0, 30)); }
   const f = new Player(port); await f.up; for (let i = 0; i < 60; i++) if (f.ws.readyState === 1) f.send({ t: 'start' }); await until(() => f.closed); assert.equal(f.closed, 1008);
   const n = new Player(port); await n.up; n.send({ t: 'create', name: ' \u202e<b>Zoë\u0000\n  Ñ</b> much too long ', piece: 'tank' }); await until(() => n.g);
   assert.ok(n.g.order[0].n.length <= 14 && !/[\u202e\u0000\n]/.test(n.g.order[0].n)); assert.equal(n.g.order[0].c, 'heel');
@@ -218,4 +220,66 @@ test('file storage: old games go, recent ones stay, damaged files and odd names 
   assert.equal(s.sweep(24 * H, 30 * 24 * H), 2); assert.equal(s.count(), 3); assert.deepEqual(s.get('MANGO-101'), { on: true });
   assert.ok(fs.existsSync(path.join(dir, 'notes.txt')) && !fs.existsSync(path.join(dir, 'MANGO-101.json.9.tmp')));
   fs.rmSync(dir, { recursive: true });
+});
+
+const crypto = require('node:crypto');
+const address = (n, host = 'fcm.googleapis.com') => { const e = crypto.createECDH('prime256v1'); e.generateKeys(); return { endpoint: `https://${host}/send/${n}`, keys: { p256dh: e.getPublicKey('base64url'), auth: crypto.randomBytes(16).toString('base64url') } }; };
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+
+test('notifications: only to the player being waited for, only when they are not looking, once per question', async () => {
+  const out = []; let status = 0;
+  const { app, port } = await up({ lostMs: 30, post: async (sub, body) => { out.push({ to: sub.endpoint.split('/').at(-1), ...JSON.parse(body) }); if (status) throw Object.assign(new Error('x'), { statusCode: status }); } });
+  const all = await table(port, 2); all.forEach((p, i) => p.send({ t: 'bell', lang: i ? 'es' : 'en', sub: address('P' + i) }));
+  await until(() => all[0].g.order.every((s) => s.bell), 'both to have notifications on');
+  assert.ok(!JSON.stringify(all[0].raw).includes('/send/'), 'nobody is sent push addresses');
+  await begin(all); await playOn(all, (i) => i >= 4); await pause(30);
+  assert.equal(out.length, 0, 'both are looking');
+  const [p, q] = all;
+  const step = async (hold) => { // one move by whoever is asked; a finished game is dealt again
+    const over = () => p.S.over && q.S.over;
+    const m = await until(() => all.find((x) => x.mine()) || over(), 'a move or the end');
+    if (over()) { const r = p.g.round; all.find((x) => x.g.host === x.me).send({ t: 'start' }); await until(() => all.every((x) => x.g.round > r && x.need)); return; }
+    if (m === hold) return;
+    const no = m.no; m.send({ t: 'act', no, a: pick(m.need.opts).a }); await until(() => m.no !== no || !m.mine(), 'the move to land');
+  };
+  while (!(q.mine() && q.need.k === 'play' && p.no === q.no)) await step();
+  p.send({ t: 'look', on: false }); await pause(20); assert.equal(out.length, 0, 'not their turn yet');
+  while (!p.mine()) await step(p);
+  await until(() => p.mine() && out.length === 1, 'one notification');
+  assert.equal(out[0].to, 'P0'); assert.equal(out[0].code, p.code); assert.ok(out[0].title && out[0].body.includes(p.code));
+  q.ws.close(); await pause(60); assert.equal(out.filter((m) => m.to === 'P0').length, 1, 'not again for the same question'); // in a dance the other one is waited for too, and may be told
+  // the browser has dropped the subscription
+  status = 410; const n = p.g.order[p.seat].bell; assert.equal(n, true);
+  const t = app.tables.get(p.code); t.told.clear(); t.nudge(); await until(() => !p.g.order[p.seat].bell, 'the dead address to be forgotten');
+  await app.close();
+});
+
+test('notifications: a line that dies just after the question counts as not having seen it, a quick reload does not', async () => {
+  const out = [];
+  const { app, port } = await up({ lostMs: 120, post: async (sub, body) => { out.push(JSON.parse(body)); } });
+  const all = await table(port, 2); all.forEach((p, i) => p.send({ t: 'bell', lang: 'en', sub: address(i) })); await until(() => all[0].g.order.every((s) => s.bell)); await begin(all);
+  const p = all.find((x) => x.mine());
+  p.ws.close(); await pause(30); const c = new Player(port); await c.up; c.send({ t: 'resume', code: p.code, key: p.key }); await until(() => c.need); await pause(150); assert.equal(out.length, 0);
+  c.ws.terminate(); await until(() => out.length === 1); assert.equal(out[0].title, 'Your turn');
+  await app.close();
+});
+
+test('push addresses: only the browsers’ own services, and watchers have none', async () => {
+  const { clean } = require('../push.js');
+  for (const h of ['fcm.googleapis.com', 'updates.push.services.mozilla.com', 'web.push.apple.com', 'wns2-am3p.notify.windows.com']) assert.ok(clean(address('a', h)), h);
+  for (const h of ['169.254.169.254', 'localhost', 'evil.example', 'fcm.googleapis.com.evil.example', 'fcm.googleapis.com:8443', 'evilpush.apple.com', 'x@evil.example']) assert.equal(clean(address('a', h)), null, h);
+  const a = address('a'); assert.equal(clean({ ...a, endpoint: a.endpoint.replace('https', 'http') }), null); assert.equal(clean({ ...a, keys: { p256dh: 'x', auth: 'y' } }), null); assert.equal(clean(null), null);
+});
+
+test('moving a seat to another device: the number works once and guessing ends it', async () => {
+  const { app, port } = await up();
+  const all = await table(port, 2); await begin(all); const [a] = all;
+  const pin = async () => { a.seen.length = 0; a.send({ t: 'hand' }); return (await until(() => a.last('hand'))).pin; };
+  const go = async (n) => { const p = new Player(port); await p.up; p.send({ t: 'join', code: a.code, pin: n }); await until(() => p.g || p.last('err')); return p; };
+  let n = await pin(); const b = await go(n); assert.equal(b.me, a.me); assert.notEqual(b.key, a.key);
+  for (const k of [a.key, b.key]) { const p = new Player(port); await p.up; p.send({ t: 'resume', code: a.code, key: k }); await until(() => p.g); assert.equal(p.me, a.me); }
+  assert.equal((await go(n)).last('err').why, 'pin');
+  n = await pin(); const wrong = n === '000000' ? '000001' : '000000'; for (let i = 0; i < 5; i++) assert.equal((await go(wrong)).last('err').why, 'pin');
+  assert.equal((await go(n)).last('err').why, 'pin');
+  await app.close();
 });

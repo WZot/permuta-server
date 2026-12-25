@@ -3,11 +3,19 @@
   "version": "1.0.0",
   "description": "Permuta: a domino game about swapping homes in Havana, for two to four players",
   "private": true,
+  "license": "CC-BY-NC-SA-4.0",
+  "author": "Espen Ottersen",
+  "repository": "github:WZot/permuta-server",
   "main": "server.js",
   "scripts": {
     "start": "node --disable-warning=ExperimentalWarning server.js",
     "test": "node --disable-warning=ExperimentalWarning --test --test-force-exit --test-timeout=60000 test/*.test.js"
   },
-  "engines": { "node": ">=22.13" },
-  "dependencies": { "ws": "^8.18.0" }
+  "engines": {
+    "node": ">=22.13"
+  },
+  "dependencies": {
+    "web-push": "^3.6.7",
+    "ws": "^8.18.0"
+  }
 }

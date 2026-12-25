@@ -1,11 +1,18 @@
 <!DOCTYPE html>
 <html lang="en">
+<!-- Permuta, copyright 2026 Espen Ottersen. Original work: https://github.com/WZot/permuta-server
+     Licensed under CC BY-NC-SA 4.0: https://creativecommons.org/licenses/by-nc-sa/4.0/ -->
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Permuta</title>
 <link rel="stylesheet" href="fonts/fonts.css">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="manifest" href="app.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-title" content="Permuta">
+<link rel="license" href="https://creativecommons.org/licenses/by-nc-sa/4.0/">
+<meta name="author" content="Espen Ottersen">
 <meta name="theme-color" content="#571B0C">
 <meta name="description" content="A domino game about swapping homes in Havana, for two to four players. In Spanish and English.">
 <meta property="og:title" content="Permuta">
@@ -94,10 +101,12 @@ fieldset{border:0;margin:0;padding:0}
 <label for="name"><b data-i="name">Your name</b><input type="text" id="name" maxlength="14" autocomplete="off"></label>
 <fieldset><legend data-i="piece">Your piece</legend><div class="pieces" id="pieces"></div></fieldset>
 <button type="button" class="btn" id="make" data-i="make">Start an online game</button>
-<div class="joinbox"><label for="code"><b data-i="have">Got a code?</b></label><div class="join"><input type="text" id="code" maxlength="14" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="MANGO-472"><button type="button" class="btn alt" id="join" data-i="join">Join</button></div></div>
+<div class="joinbox"><label for="code"><b data-i="have">Got a code?</b></label><div class="join"><input type="text" id="code" maxlength="22" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="MANGO-472"><button type="button" class="btn alt" id="join" data-i="join">Join</button></div></div>
+<div id="mine" class="solo" hidden></div>
 <div class="solo"><span data-i="solo">Play the computer: how many rivals?</span><button type="button" data-solo="1">1</button><button type="button" data-solo="2">2</button><button type="button" data-solo="3">3</button></div>
 <p class="note" id="trouble" role="status" hidden></p>
 <button type="button" class="link" id="howto" data-i="how" style="justify-self:start">How to play</button>
+<p class="note" style="font-size:15px;font-weight:500">© 2026 <a href="https://github.com/WZot/permuta-server" target="_blank" rel="noopener" style="color:inherit">Espen Ottersen</a>. <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank" rel="license noopener" style="color:inherit">CC BY-NC-SA 4.0</a></p>
 </div>
 </main>
 
@@ -280,6 +289,8 @@ fieldset{border:0;margin:0;padding:0}
 #end ol{list-style:none;margin:0;padding:0;display:grid;gap:10px}
 #end li{display:flex;align-items:center;gap:14px;font-size:18px;font-weight:700}#end li span:not(.chip){flex:1}#end li .chip{flex:none}#end li b{font-size:32px;font-weight:900;color:var(--gold)}
 #talkbox .sheet{padding:18px;background:var(--night)}
+#mine button{width:auto;padding:0 14px;font-size:16px}
+#talkbox .body{padding:4px}#talkbox ol{margin:0;padding-left:24px;display:grid;gap:10px;font-size:17px}#talkbox .pin{font-size:24px;font-weight:900;color:var(--gold);user-select:all;-webkit-user-select:all;white-space:nowrap}
 #talkbox .steps{grid-template-columns:1fr 1fr}#talkbox .btn{width:100%}
 </style>
 <div id="line" role="status" hidden style="position:fixed;z-index:40;left:50%;top:10px;transform:translateX(-50%);width:max-content;max-width:calc(100vw - 20px);background:var(--gold);color:var(--ink);font-weight:800;padding:10px 16px;border-radius:6px"></div>
@@ -293,6 +304,7 @@ fieldset{border:0;margin:0;padding:0}
 <script src="engine.js"></script>
 <script src="strings.js"></script>
 <script src="net.js"></script>
+<script src="bell.js"></script>
 <script src="ui.js"></script>
 </body>
 </html>
