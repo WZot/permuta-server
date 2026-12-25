@@ -1,0 +1,13 @@
+{
+  "name": "permuta-server",
+  "version": "1.0.0",
+  "description": "Permuta: a domino game about swapping homes in Havana, for two to four players",
+  "private": true,
+  "main": "server.js",
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning server.js",
+    "test": "node --disable-warning=ExperimentalWarning --test --test-force-exit --test-timeout=60000 test/*.test.js"
+  },
+  "engines": { "node": ">=22.13" },
+  "dependencies": { "ws": "^8.18.0" }
+}

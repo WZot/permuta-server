@@ -1,0 +1,21 @@
+services:
+  permuta:
+    build: .
+    image: permuta-server
+    restart: unless-stopped
+    environment:
+      # The exact address players open, without a slash at the end.
+      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:?set PUBLIC_ORIGIN in .env}
+      # 1 because a reverse proxy sits in front and sets X-Forwarded-For.
+      TRUST_PROXY: "1"
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - data:/data
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+volumes:
+  data:
