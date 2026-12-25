@@ -6,3 +6,4 @@ test
 *.md
 push-key.json
 .DS_Store
+docs

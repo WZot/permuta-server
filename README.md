@@ -1,8 +1,64 @@
-# Permuta server
+<p align="center">
+  <a href="https://permuta.bedre.nu/"><img src="public/share.png" alt="Permuta: red lips holding a domino between the teeth. En La Habana no se compra casa. Se permuta, o se gana bailando." width="100%"></a>
+</p>
 
-Serves the game and runs it. The server shuffles, checks every move and sends each player only their own tiles.
+<h3 align="center">You can’t buy a house in Havana.<br>Swap for one, or dance for it.</h3>
 
-## Run it
+<p align="center">
+  <a href="https://permuta.bedre.nu/"><b>Play it now at permuta.bedre.nu</b></a><br>
+  2 to 4 players, or alone against the computer. In Spanish and English. No account, no download.
+</p>
+
+---
+
+Permuta is an online board game played with dominoes. You start with one room in a crowded *solar* and trade your way up, home by home, towards the villa on Quinta. When you can’t pay the rent, you can always ask the owner to dance.
+
+![The board in the middle of a game: a chain of dominoes on blue tiles, homes around the edge and Havana at night behind](docs/board.png)
+
+## ¿Bailas?
+
+Land in somebody else’s home and you owe half of what it’s worth. Pay up, or hold their gaze and dance for it.
+
+First a look that hints at your step. It can be true, or it can be a lie. Then you both choose in secret. Move as one and the rent is forgotten. Step on a foot and you pay double.
+
+<table>
+  <tr>
+    <td width="33%"><img src="docs/phone-board.png" alt="The game on a phone, asking for a tile that matches"></td>
+    <td width="33%"><img src="docs/phone-dance.png" alt="An invitation to dance: a hand on a bare back, and three steps to choose from"></td>
+    <td width="33%"><img src="docs/phone-match.png" alt="Both players chose the same step: You moved as one"></td>
+  </tr>
+  <tr>
+    <td align="center">Play a tile</td>
+    <td align="center">Give them a look</td>
+    <td align="center">Move as one</td>
+  </tr>
+</table>
+
+## How it plays
+
+- **Dominoes, not dice.** One half of your tile has to match the table. The other half is how many doors you walk.
+- **Swap, don’t buy.** One home for one, one for two, or two for one. At the end only your best home counts.
+- **Calor.** Dancing well makes you hard to resist. With 3 calor, an owner can’t turn down a fair swap.
+- **Caridad.** The neighbour already lives in some of the best places. She collects rent, and she dances.
+- **Lights out.** The double blank cuts the power. No rent, everybody dances, and calor counts double until somebody plays a nine.
+
+![The power is out: the board is dark except for the glow in the middle](docs/lights-out.png)
+
+## Play with friends
+
+1. Open [permuta.bedre.nu](https://permuta.bedre.nu/) and start an online game.
+2. Send the invite link, or the code, such as `MANGO-472`.
+3. Shuffle and start.
+
+No need to finish in one sitting. Your seat is saved, and the game can notify you when it’s your turn. On iPhone, add it to the Home Screen first.
+
+---
+
+# For the technically curious
+
+The server shuffles, checks every move and sends each player only their own tiles, so there is nothing to peek at in the browser. It’s plain Node.js with two dependencies and no build step. All the artwork is drawn in code.
+
+## Run your own
 
 ```sh
 cp .env.example .env      # set PUBLIC_ORIGIN to your address
